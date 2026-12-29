@@ -1,0 +1,440 @@
+{
+  "entities": {
+    "KidProfile": {
+      "title": "Kid Profile",
+      "description": "One child's explorer profile under a parent's Google login, storing Star Coins, stats, custom avatar appearance, owned shop items, and active buddy pet.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in parent/account owner.",
+          "maxLength": 128
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Unique kid profile document ID.",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Child's explorer name shown in the app.",
+          "maxLength": 40
+        },
+        "starCoins": {
+          "type": "integer",
+          "description": "Current spendable Star Coins balance.",
+          "minimum": 0
+        },
+        "totalStarsEarned": {
+          "type": "integer",
+          "description": "Lifetime Star Coins earned.",
+          "minimum": 0
+        },
+        "totalCorrect": {
+          "type": "integer",
+          "description": "Total correct answers across multiplication and addition.",
+          "minimum": 0
+        },
+        "totalAttempts": {
+          "type": "integer",
+          "description": "Total questions attempted.",
+          "minimum": 0
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Highest consecutive clean correct answer streak.",
+          "minimum": 0
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current consecutive clean correct answer streak.",
+          "minimum": 0
+        },
+        "avatarSkin": {
+          "type": "string",
+          "description": "Selected avatar skin tone key.",
+          "maxLength": 30
+        },
+        "avatarHairStyle": {
+          "type": "string",
+          "description": "Selected avatar hairstyle key.",
+          "maxLength": 30
+        },
+        "avatarHairColor": {
+          "type": "string",
+          "description": "Selected avatar hair color key.",
+          "maxLength": 30
+        },
+        "equippedHat": {
+          "type": "string",
+          "description": "Currently equipped hat item ID or empty string.",
+          "maxLength": 40
+        },
+        "equippedOutfit": {
+          "type": "string",
+          "description": "Currently equipped outfit item ID.",
+          "maxLength": 40
+        },
+        "equippedAccessory": {
+          "type": "string",
+          "description": "Currently equipped accessory item ID or empty string.",
+          "maxLength": 40
+        },
+        "equippedBackground": {
+          "type": "string",
+          "description": "Currently equipped scene background ID.",
+          "maxLength": 40
+        },
+        "ownedItems": {
+          "type": "array",
+          "description": "List of avatar item IDs unlocked by this kid profile.",
+          "items": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "maxItems": 21
+        },
+        "activePetId": {
+          "type": "string",
+          "description": "Species ID of the active buddy pet or empty string.",
+          "maxLength": 40
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Whether celebration sound effects are enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "displayName",
+        "starCoins",
+        "totalStarsEarned",
+        "totalCorrect",
+        "totalAttempts",
+        "bestStreak",
+        "currentStreak",
+        "avatarSkin",
+        "avatarHairStyle",
+        "avatarHairColor",
+        "equippedHat",
+        "equippedOutfit",
+        "equippedAccessory",
+        "equippedBackground",
+        "ownedItems",
+        "activePetId",
+        "soundEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SkillProgress": {
+      "title": "Skill Progress",
+      "description": "Tracks mastery level (1-4), crutch-removal streak, and per-fact scores for one table (1-12) in either multiplication ('mul') or addition ('add') for a specific kid profile.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Parent KidProfile document ID.",
+          "maxLength": 160
+        },
+        "mode": {
+          "type": "string",
+          "description": "Math subject mode: 'mul' (multiplication) or 'add' (addition).",
+          "enum": ["mul", "add"]
+        },
+        "tableNumber": {
+          "type": "integer",
+          "description": "Table number from 1 to 12.",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "masteryLevel": {
+          "type": "integer",
+          "description": "Scaffolding level: 1=Full Hints, 2=Peek Hints, 3=Number Pad, 4=Star Master.",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Total correct answers for this table.",
+          "minimum": 0
+        },
+        "attemptCount": {
+          "type": "integer",
+          "description": "Total attempts for this table.",
+          "minimum": 0
+        },
+        "cleanStreak": {
+          "type": "integer",
+          "description": "Consecutive no-hint correct answers used to advance crutch removal.",
+          "minimum": 0
+        },
+        "roundsCompleted": {
+          "type": "integer",
+          "description": "Total completed practice rounds for this category (1+ = Small Star, 5+ = Giant Star).",
+          "minimum": 0
+        },
+        "factScores": {
+          "type": "object",
+          "description": "Map from partner number ('1'..'12') to mastery score (0..5)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last progress update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "mode",
+        "tableNumber",
+        "masteryLevel",
+        "correctCount",
+        "attemptCount",
+        "cleanStreak",
+        "roundsCompleted",
+        "factScores",
+        "updatedAt"
+      ]
+    },
+    "TimeTrialScore": {
+      "title": "Time Trial Leaderboard Entry",
+      "description": "Saved 10-question timed challenge result for a kid profile in multiplication or addition.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Parent KidProfile document ID.",
+          "maxLength": 160
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Explorer display name recorded on the leaderboard.",
+          "maxLength": 40
+        },
+        "mode": {
+          "type": "string",
+          "description": "Subject mode: 'mul' or 'add'.",
+          "enum": ["mul", "add"]
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Number of correct answers out of 10.",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Fixed 10 questions per time trial.",
+          "minimum": 10,
+          "maximum": 10
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "description": "Total elapsed time in milliseconds.",
+          "minimum": 1000,
+          "maximum": 600000
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the time trial finished."
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "playerName",
+        "mode",
+        "correctCount",
+        "totalQuestions",
+        "elapsedMs",
+        "completedAt"
+      ]
+    },
+    "ProfilePet": {
+      "title": "Profile Virtual Pet",
+      "description": "A virtual pet adopted by a specific kid profile, including nickname, happiness, level, and treat count.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Parent KidProfile document ID.",
+          "maxLength": 160
+        },
+        "speciesId": {
+          "type": "string",
+          "description": "Pet species identifier.",
+          "maxLength": 40
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Custom or default nickname of the pet.",
+          "maxLength": 30
+        },
+        "happiness": {
+          "type": "integer",
+          "description": "Pet happiness score from 0 to 100.",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "level": {
+          "type": "integer",
+          "description": "Pet care level from 1 to 10.",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "treatsGiven": {
+          "type": "integer",
+          "description": "Number of treats fed to the pet.",
+          "minimum": 0
+        },
+        "adoptedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the pet was adopted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of last care interaction."
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "speciesId",
+        "nickname",
+        "happiness",
+        "level",
+        "treatsGiven",
+        "adoptedAt",
+        "updatedAt"
+      ]
+    },
+    "PracticeLog": {
+      "title": "Practice Log",
+      "description": "Append-only record of a completed practice round for a kid profile in multiplication or addition.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Parent KidProfile document ID.",
+          "maxLength": 160
+        },
+        "mode": {
+          "type": "string",
+          "description": "Subject mode: 'mul' or 'add'.",
+          "enum": ["mul", "add"]
+        },
+        "tableNumber": {
+          "type": "integer",
+          "description": "Table practiced (1-12) or 0 for Grand Mix.",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "masteryLevelAtStart": {
+          "type": "integer",
+          "description": "Scaffolding level at round start (1-4).",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "correctAnswers": {
+          "type": "integer",
+          "description": "First-try correct answers in the round.",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total questions in the round.",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "hintsUsed": {
+          "type": "integer",
+          "description": "Hints opened during the round.",
+          "minimum": 0,
+          "maximum": 50
+        },
+        "starsEarned": {
+          "type": "integer",
+          "description": "Total Star Coins earned in this round.",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the round completed."
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "mode",
+        "tableNumber",
+        "masteryLevelAtStart",
+        "correctAnswers",
+        "totalQuestions",
+        "hintsUsed",
+        "starsEarned",
+        "completedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/kidProfiles/{profileId}": {
+      "schema": "KidProfile",
+      "description": "Multiple child explorer profiles owned by one signed-in Google account."
+    },
+    "/skillProgress/{docId}": {
+      "schema": "SkillProgress",
+      "description": "Per-kid mastery progress for Multiplication (1-12) and Addition (+1..+12)."
+    },
+    "/profilePets/{docId}": {
+      "schema": "ProfilePet",
+      "description": "Per-kid adopted virtual pets and care state."
+    },
+    "/practiceLogs/{sessionId}": {
+      "schema": "PracticeLog",
+      "description": "Per-kid completed practice session history across Multiplication and Addition."
+    },
+    "/timeTrialScores/{scoreId}": {
+      "schema": "TimeTrialScore",
+      "description": "Per-kid 10-question timed challenge leaderboard entries across Multiplication and Addition."
+    }
+  }
+}

@@ -1,0 +1,286 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection kidProfiles (ID: {uid}_{slug}) -> ownerId: string (required, immutable, <= 128),
+//   profileId: string (immutable, == docId, <= 160), displayName: string (1..40),
+//   starCoins: int (0..1000000, <= totalStarsEarned), totalStarsEarned: int (0..1000000),
+//   totalCorrect: int (0..1000000, <= totalAttempts), totalAttempts: int (0..1000000),
+//   bestStreak: int (0..10000), currentStreak: int (0..10000),
+//   avatarSkin: enum string, avatarHairStyle: enum string, avatarHairColor: enum string,
+//   equippedHat/Outfit/Accessory/Background: string (<= 40), ownedItems: unique list of catalog IDs (<= 21),
+//   activePetId: string (<= 40), soundEnabled: bool, createdAt: timestamp (immutable), updatedAt: timestamp (== request.time).
+// - Collection skillProgress (ID: {profileId}_{mode}_t{1..12}) -> ownerId: string (immutable),
+//   profileId: string (immutable, references owned kidProfile), mode: 'mul'|'add' (immutable),
+//   tableNumber: int (1..12, immutable), masteryLevel: int (1..4), correctCount: int (0..100000, <= attemptCount),
+//   attemptCount: int (0..100000), cleanStreak: int (0..10000), roundsCompleted: int (0..10000),
+//   factScores: map<'1'..'12', int 0..5>, updatedAt: timestamp.
+// - Collection profilePets (ID: {profileId}_{speciesId}) -> ownerId: string (immutable),
+//   profileId: string (immutable, references owned kidProfile), speciesId: enum string (immutable),
+//   nickname: string (1..30), happiness: int (0..100), level: int (1..10), treatsGiven: int (0..10000),
+//   adoptedAt: timestamp (immutable), updatedAt: timestamp.
+// - Collection practiceLogs (ID: auto) -> ownerId: string (immutable), profileId: string (immutable, references owned kidProfile),
+//   mode: 'mul'|'add', tableNumber: int (0..12), masteryLevelAtStart: int (1..4),
+//   correctAnswers: int (0..50, <= totalQuestions), totalQuestions: int (1..50), hintsUsed: int (0..50),
+//   starsEarned: int (0..500), completedAt: timestamp.
+// - Collection timeTrialScores (ID: auto) -> ownerId: string (immutable), profileId: string (immutable, references owned kidProfile),
+//   playerName: string (1..40), mode: 'mul'|'add', correctCount: int (0..10), totalQuestions: int (== 10),
+//   elapsedMs: int (1000..600000), completedAt: timestamp.
+//
+// Access Matrix:
+// - kidProfiles/{profileId}: get/list/delete -> owner (resource.data.ownerId == auth.uid);
+//   create -> owner (ownerId == auth.uid, profileId == docId prefixed with uid + '_', createdAt == request.time);
+//   update -> owner (ownerId, profileId, createdAt immutable).
+// - skillProgress/{docId}: get/list/delete -> owner (resource.data.ownerId == auth.uid);
+//   create -> owner (ownerId == auth.uid, deterministic docId, parent kidProfile owned by caller);
+//   update -> owner (ownerId, profileId, mode, tableNumber immutable).
+// - profilePets/{docId}: get/list/delete -> owner (resource.data.ownerId == auth.uid);
+//   create -> owner (ownerId == auth.uid, deterministic docId, parent kidProfile owned by caller, adoptedAt == request.time);
+//   update -> owner (ownerId, profileId, speciesId, adoptedAt immutable).
+// - practiceLogs/{sessionId}: get/list/delete -> owner (resource.data.ownerId == auth.uid);
+//   create -> owner (ownerId == auth.uid, parent kidProfile owned by caller, completedAt == request.time);
+//   update -> denied (append-only).
+// - timeTrialScores/{scoreId}: get/list/delete -> owner (resource.data.ownerId == auth.uid);
+//   create -> owner (ownerId == auth.uid, parent kidProfile owned by caller, completedAt == request.time);
+//   update -> denied (append-only leaderboard records).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function ownsProfile(profileId) {
+      return profileId is string
+        && profileId.size() >= 1
+        && profileId.size() <= 160
+        && exists(/databases/$(database)/documents/kidProfiles/$(profileId))
+        && get(/databases/$(database)/documents/kidProfiles/$(profileId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidFactScore(scores, key) {
+      return !(key in scores)
+        || (scores[key] is int && scores[key] >= 0 && scores[key] <= 5);
+    }
+
+    function isValidKidProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'displayName', 'starCoins', 'totalStarsEarned',
+          'totalCorrect', 'totalAttempts', 'bestStreak', 'currentStreak',
+          'avatarSkin', 'avatarHairStyle', 'avatarHairColor',
+          'equippedHat', 'equippedOutfit', 'equippedAccessory',
+          'equippedBackground', 'ownedItems', 'activePetId', 'soundEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'profileId', 'displayName', 'starCoins', 'totalStarsEarned',
+          'totalCorrect', 'totalAttempts', 'bestStreak', 'currentStreak',
+          'avatarSkin', 'avatarHairStyle', 'avatarHairColor',
+          'equippedHat', 'equippedOutfit', 'equippedAccessory',
+          'equippedBackground', 'ownedItems', 'activePetId', 'soundEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.starCoins is int && data.starCoins >= 0 && data.starCoins <= 1000000
+        && data.totalStarsEarned is int && data.totalStarsEarned >= 0 && data.totalStarsEarned <= 1000000
+        && data.starCoins <= data.totalStarsEarned
+        && data.totalCorrect is int && data.totalCorrect >= 0 && data.totalCorrect <= 1000000
+        && data.totalAttempts is int && data.totalAttempts >= 0 && data.totalAttempts <= 1000000
+        && data.totalCorrect <= data.totalAttempts
+        && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 10000
+        && data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 10000
+        && data.avatarSkin in ['ivory', 'peach', 'honey', 'caramel', 'chestnut', 'cocoa']
+        && data.avatarHairStyle in ['classic', 'puffs', 'curly', 'bob', 'spiky', 'braids']
+        && data.avatarHairColor in ['cocoa', 'midnight', 'chestnut', 'honey', 'ginger', 'berry']
+        && data.equippedHat is string && data.equippedHat.size() <= 40
+        && data.equippedOutfit is string && data.equippedOutfit.size() <= 40
+        && data.equippedAccessory is string && data.equippedAccessory.size() <= 40
+        && data.equippedBackground is string && data.equippedBackground.size() <= 40
+        && data.ownedItems is list && data.ownedItems.size() <= 21
+        && data.ownedItems.toSet().size() == data.ownedItems.size()
+        && data.ownedItems.hasOnly([
+          'outfit_tee', 'bg_meadow',
+          'hat_cap', 'hat_cat', 'hat_flower', 'hat_dino', 'hat_wizard', 'hat_crown', 'hat_astro',
+          'outfit_overalls', 'outfit_hoodie', 'outfit_cape', 'outfit_space',
+          'acc_glasses', 'acc_scarf', 'acc_wand', 'acc_wings', 'acc_jetpack',
+          'bg_beach', 'bg_treehouse', 'bg_galaxy'
+        ])
+        && data.activePetId is string && data.activePetId.size() <= 40
+        && data.soundEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSkillProgress(data) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'mode', 'tableNumber', 'masteryLevel',
+          'correctCount', 'attemptCount', 'cleanStreak', 'roundsCompleted',
+          'factScores', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'profileId', 'mode', 'tableNumber', 'masteryLevel',
+          'correctCount', 'attemptCount', 'cleanStreak', 'roundsCompleted',
+          'factScores', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 160
+        && data.mode in ['mul', 'add']
+        && data.tableNumber is int && data.tableNumber >= 1 && data.tableNumber <= 12
+        && data.masteryLevel is int && data.masteryLevel >= 1 && data.masteryLevel <= 4
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 100000
+        && data.attemptCount is int && data.attemptCount >= 0 && data.attemptCount <= 100000
+        && data.correctCount <= data.attemptCount
+        && data.cleanStreak is int && data.cleanStreak >= 0 && data.cleanStreak <= 10000
+        && data.roundsCompleted is int && data.roundsCompleted >= 0 && data.roundsCompleted <= 10000
+        && data.factScores is map
+        && data.factScores.keys().size() <= 12
+        && data.factScores.keys().hasOnly([
+          '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'
+        ])
+        && isValidFactScore(data.factScores, '1')
+        && isValidFactScore(data.factScores, '2')
+        && isValidFactScore(data.factScores, '3')
+        && isValidFactScore(data.factScores, '4')
+        && isValidFactScore(data.factScores, '5')
+        && isValidFactScore(data.factScores, '6')
+        && isValidFactScore(data.factScores, '7')
+        && isValidFactScore(data.factScores, '8')
+        && isValidFactScore(data.factScores, '9')
+        && isValidFactScore(data.factScores, '10')
+        && isValidFactScore(data.factScores, '11')
+        && isValidFactScore(data.factScores, '12')
+        && data.updatedAt == request.time;
+    }
+
+    function isValidProfilePet(data) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'speciesId', 'nickname', 'happiness',
+          'level', 'treatsGiven', 'adoptedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'profileId', 'speciesId', 'nickname', 'happiness',
+          'level', 'treatsGiven', 'adoptedAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 160
+        && data.speciesId in ['fox', 'bunny', 'frog', 'dino', 'owl', 'dragon', 'narwhal', 'unicorn']
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 30
+        && data.happiness is int && data.happiness >= 0 && data.happiness <= 100
+        && data.level is int && data.level >= 1 && data.level <= 10
+        && data.treatsGiven is int && data.treatsGiven >= 0 && data.treatsGiven <= 10000
+        && data.adoptedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPracticeLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'mode', 'tableNumber', 'masteryLevelAtStart',
+          'correctAnswers', 'totalQuestions', 'hintsUsed', 'starsEarned', 'completedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'profileId', 'mode', 'tableNumber', 'masteryLevelAtStart',
+          'correctAnswers', 'totalQuestions', 'hintsUsed', 'starsEarned', 'completedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 160
+        && data.mode in ['mul', 'add']
+        && data.tableNumber is int && data.tableNumber >= 0 && data.tableNumber <= 12
+        && data.masteryLevelAtStart is int && data.masteryLevelAtStart >= 1 && data.masteryLevelAtStart <= 4
+        && data.correctAnswers is int && data.correctAnswers >= 0 && data.correctAnswers <= 50
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 50
+        && data.correctAnswers <= data.totalQuestions
+        && data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 50
+        && data.starsEarned is int && data.starsEarned >= 0 && data.starsEarned <= 500
+        && data.completedAt == request.time;
+    }
+
+    function isValidTimeTrialScore(data) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'playerName', 'mode',
+          'correctCount', 'totalQuestions', 'elapsedMs', 'completedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'profileId', 'playerName', 'mode',
+          'correctCount', 'totalQuestions', 'elapsedMs', 'completedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 160
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40
+        && data.mode in ['mul', 'add']
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 10
+        && data.totalQuestions is int && data.totalQuestions == 10
+        && data.elapsedMs is int && data.elapsedMs >= 1000 && data.elapsedMs <= 600000
+        && data.completedAt == request.time;
+    }
+
+    match /kidProfiles/{profileId} {
+      allow get, list, delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidKidProfile(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.profileId == profileId
+        && profileId.size() > request.auth.uid.size() + 1
+        && profileId[0:request.auth.uid.size() + 1] == request.auth.uid + '_'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'profileId', 'createdAt'])
+        && isValidKidProfile(request.resource.data);
+    }
+
+    match /skillProgress/{docId} {
+      allow get, list, delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidSkillProgress(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && docId == request.resource.data.profileId + '_' + request.resource.data.mode + '_t' + string(request.resource.data.tableNumber)
+        && ownsProfile(request.resource.data.profileId);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'profileId', 'mode', 'tableNumber'])
+        && isValidSkillProgress(request.resource.data);
+    }
+
+    match /profilePets/{docId} {
+      allow get, list, delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidProfilePet(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.adoptedAt == request.time
+        && docId == request.resource.data.profileId + '_' + request.resource.data.speciesId
+        && ownsProfile(request.resource.data.profileId);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'profileId', 'speciesId', 'adoptedAt'])
+        && isValidProfilePet(request.resource.data);
+    }
+
+    match /practiceLogs/{sessionId} {
+      allow get, list, delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidPracticeLog(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && ownsProfile(request.resource.data.profileId);
+      allow update: if false;
+    }
+
+    match /timeTrialScores/{scoreId} {
+      allow get, list, delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidTimeTrialScore(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && ownsProfile(request.resource.data.profileId);
+      allow update: if false;
+    }
+  }
+}
