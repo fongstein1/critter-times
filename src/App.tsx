@@ -1809,6 +1809,10 @@ export default function App() {
             }}
             onCreateProfile={handleCreateKidProfile}
             onDeleteProfile={handleDeleteKidProfile}
+            onSignOut={() => {
+              setShowProfileModal(false);
+              signOutUser();
+            }}
             onClose={() => setShowProfileModal(false)}
           />
         </Suspense>

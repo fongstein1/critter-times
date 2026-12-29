@@ -573,7 +573,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
         </div>
 
         <div className="crutch-caption">
-          <span>{levelConfig.crutchDescription}</span>
+          <span className="crutch-desc-text">{levelConfig.crutchDescription}</span>
           {selectedTable > 0 && (
             <strong style={{ color: '#257347' }}>
               {getNextCrutchGoalText(currentProgress)}

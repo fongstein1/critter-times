@@ -2576,12 +2576,21 @@ input:focus-visible {
   }
 }
 
+.modal-footer-row {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* ==========================================================================
-   Responsive Design & Sticky Mobile Bottom Bar
+   Responsive Design & One-Screen Mobile Layout
    ========================================================================== */
 @media (max-width: 920px) {
   .practice-layout {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 
   /* On compact viewports, put the active math card FIRST so kids jump right in */
@@ -2608,12 +2617,17 @@ input:focus-visible {
 
 @media (max-width: 720px) {
   .app-shell {
-    padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Compact 2-row sticky header (~74px total instead of 145px) */
   .top-header-inner {
-    padding: 8px 12px;
-    gap: 8px;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .brand-group {
+    gap: 7px;
   }
 
   .brand-sub {
@@ -2621,33 +2635,87 @@ input:focus-visible {
   }
 
   .brand-title {
-    font-size: 1.05rem;
+    font-size: 0.96rem;
+    white-space: nowrap;
   }
 
   .brand-mark {
-    width: 32px;
-    height: 32px;
-    font-size: 1.2rem;
-    border-radius: 10px;
+    width: 28px;
+    height: 28px;
+    font-size: 1.08rem;
+    border-radius: 9px;
+    flex-shrink: 0;
   }
 
-  .subject-segmented {
-    order: 3;
-    width: 100%;
-    justify-content: stretch;
+  .header-actions {
+    gap: 5px;
+    flex-wrap: nowrap;
   }
 
-  .seg-btn {
-    flex: 1;
-    padding: 6px 10px;
-    font-size: 0.84rem;
+  .coin-pill {
+    padding: 3px 8px;
+    font-size: 0.82rem;
+    gap: 4px;
   }
 
   .streak-pill {
     display: none;
   }
 
-  /* Hide desktop floating pill nav and show thumb-friendly bottom dock */
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .user-chip {
+    padding: 2px 6px 2px 3px;
+    gap: 3px;
+  }
+
+  .profile-switch-trigger {
+    gap: 4px;
+    font-size: 0.78rem;
+    padding: 1px 2px;
+  }
+
+  .profile-switch-trigger span {
+    max-width: 68px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Sign out stays 1 tap away inside the Profile Switcher modal on mobile */
+  .top-header .signout-link {
+    display: none;
+  }
+
+  .auth-btn {
+    padding: 5px 10px;
+    font-size: 0.78rem;
+  }
+
+  .subject-segmented {
+    order: 3;
+    width: 100%;
+    padding: 2px;
+    justify-content: stretch;
+  }
+
+  .seg-btn {
+    flex: 1;
+    padding: 4px 8px;
+    font-size: 0.8rem;
+  }
+
+  .save-banner {
+    width: calc(100% - 20px);
+    margin-top: 6px;
+    padding: 6px 10px;
+    font-size: 0.74rem;
+  }
+
+  /* Hide desktop floating pill nav and show slim thumb-friendly bottom dock */
   .nav-bar {
     display: none;
   }
@@ -2660,11 +2728,11 @@ input:focus-visible {
     right: 0;
     bottom: 0;
     z-index: 50;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     border-top: 1px solid var(--border-hairline);
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
     box-shadow: 0 -6px 24px -8px rgba(24, 21, 18, 0.12);
   }
 
@@ -2676,10 +2744,10 @@ input:focus-visible {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    padding: 5px 2px;
-    border-radius: 12px;
-    font-size: 0.7rem;
+    gap: 2px;
+    padding: 4px 2px;
+    border-radius: 10px;
+    font-size: 0.66rem;
     font-weight: 800;
     transition: color 0.16s ease, background 0.16s ease;
   }
@@ -2696,31 +2764,235 @@ input:focus-visible {
 
   .mobile-nav-badge {
     position: absolute;
-    top: -5px;
-    right: -9px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
+    top: -4px;
+    right: -8px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
     border-radius: var(--radius-pill);
     background: var(--gold);
     color: #ffffff;
-    font-size: 0.65rem;
+    font-size: 0.62rem;
     font-weight: 900;
     display: grid;
     place-items: center;
   }
 
+  /* One-Screen Compact Practice Card */
   .main-content {
-    padding: 12px 12px 24px;
+    padding: 8px 10px 16px;
   }
 
   .math-card {
-    padding: 18px 16px;
-    border-radius: var(--radius-lg);
+    padding: 11px 12px;
+    border-radius: 18px;
+  }
+
+  .crutch-meter-bar {
+    gap: 6px;
+  }
+
+  .level-pill {
+    font-size: 0.74rem;
+    padding: 3px 9px;
+    gap: 4px;
+  }
+
+  .crutch-dot {
+    width: 8px;
+    height: 8px;
+  }
+
+  .crutch-caption {
+    margin: 4px 0 6px;
+    font-size: 0.73rem;
+  }
+
+  .crutch-desc-text {
+    display: none;
+  }
+
+  .star-cap-banner {
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    font-size: 0.75rem;
+    gap: 6px;
+  }
+
+  .round-progress-track {
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+
+  .round-pip {
+    height: 5px;
+  }
+
+  .equation-stage {
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    border-radius: 14px;
+  }
+
+  .equation-text {
+    font-size: 2.05rem;
+    gap: 10px;
+  }
+
+  .eq-blank {
+    min-width: 58px;
+    padding: 1px 10px;
+    border-radius: 12px;
+  }
+
+  .floating-points {
+    top: 4px;
+    right: 8px;
+    font-size: 0.78rem;
+    padding: 2px 8px;
+  }
+
+  .hint-toggle-row {
+    margin-bottom: 8px;
+  }
+
+  .peek-hint-btn {
+    padding: 6px 12px;
+    font-size: 0.78rem;
+  }
+
+  /* Compact Visual Helper so Dots + Skip Count + Tip + 4 Choices all fit on 1 screen */
+  .visual-hint-box {
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    border-radius: 14px;
+  }
+
+  .visual-hint-header {
+    margin-bottom: 6px;
+    gap: 5px;
+  }
+
+  .hint-badge {
+    font-size: 0.69rem;
+    padding: 2px 8px;
+  }
+
+  .hint-summary {
+    font-size: 0.76rem;
+  }
+
+  .dot-groups-grid {
+    gap: 5px;
+    margin-bottom: 6px;
+    max-height: 112px;
+    overflow-y: auto;
+  }
+
+  .dot-tray {
+    padding: 5px 7px;
+    gap: 3px;
+    border-radius: 10px;
+  }
+
+  .dots-cluster {
+    gap: 3px;
+    max-width: 56px;
+  }
+
+  .hint-dot {
+    width: 7px;
+    height: 7px;
+  }
+
+  .tray-count-tag {
+    font-size: 0.68rem;
+  }
+
+  .ten-frames-row {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .ten-frame {
+    grid-template-columns: repeat(5, 17px);
+    gap: 3px;
+    padding: 5px;
+    border-radius: 9px;
+  }
+
+  .ten-frame-cell {
+    width: 17px;
+    height: 17px;
+    border-radius: 4px;
+  }
+
+  .ten-frame-dot {
+    width: 11px;
+    height: 11px;
+  }
+
+  .skip-count-row {
+    margin-top: 4px;
+    gap: 5px;
+  }
+
+  .skip-label {
+    font-size: 0.72rem;
+  }
+
+  .skip-stones {
+    gap: 4px;
+  }
+
+  .skip-stone {
+    min-width: 24px;
+    height: 22px;
+    padding: 0 6px;
+    font-size: 0.76rem;
+  }
+
+  .hint-tip-line {
+    margin-top: 5px;
+    font-size: 0.73rem;
+    line-height: 1.25;
+  }
+
+  .choices-grid {
+    gap: 8px;
+  }
+
+  .choice-btn {
+    padding: 11px 10px;
+    font-size: 1.45rem;
+    border-radius: 14px;
+  }
+
+  .keypad-wrap {
+    max-width: 276px;
+  }
+
+  .keypad-grid {
+    gap: 6px;
+  }
+
+  .key-btn {
+    padding: 10px 6px;
+    font-size: 1.24rem;
+    border-radius: 12px;
+  }
+
+  .detective-clue-box,
+  .feedback-banner {
+    margin-top: 8px;
+    padding: 7px 10px;
+    font-size: 0.78rem;
   }
 
   .toast-banner {
-    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    font-size: 0.8rem;
+    padding: 8px 14px;
   }
 
   .sanctuary-subtabs {
@@ -2735,6 +3007,36 @@ input:focus-visible {
   }
 }
 
+@media (max-width: 370px) {
+  .brand-title {
+    display: none;
+  }
+}
+
+/* Gentle compaction on shorter laptop viewports too */
+@media (min-width: 721px) and (max-height: 780px) {
+  .nav-bar {
+    margin-top: 8px;
+  }
+  .main-content {
+    padding-top: 12px;
+  }
+  .math-card {
+    padding: 16px 20px;
+  }
+  .equation-stage {
+    padding: 12px 12px;
+    margin-bottom: 12px;
+  }
+  .visual-hint-box {
+    padding: 10px 14px;
+    margin-bottom: 12px;
+  }
+  .choice-btn {
+    padding: 12px 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2743,3 +3045,4 @@ input:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Star, Trash2, Users, X, Check } from 'lucide-react';
+import { Plus, Star, Trash2, Users, X, Check, LogOut } from 'lucide-react';
 import type {
   AvatarHairColorKey,
   AvatarHairStyleKey,
@@ -25,6 +25,7 @@ interface ProfileSwitcherModalProps {
     avatarHairColor: AvatarHairColorKey;
   }) => Promise<void>;
   onDeleteProfile: (profileId: string) => Promise<void>;
+  onSignOut?: () => void;
   onClose: () => void;
 }
 
@@ -35,6 +36,7 @@ export const ProfileSwitcherModal: React.FC<ProfileSwitcherModalProps> = ({
   onSelectProfile,
   onCreateProfile,
   onDeleteProfile,
+  onSignOut,
   onClose,
 }) => {
   const [creating, setCreating] = useState(false);
@@ -178,6 +180,18 @@ export const ProfileSwitcherModal: React.FC<ProfileSwitcherModalProps> = ({
                 </button>
               )}
             </div>
+
+            {onSignOut && (
+              <div className="modal-footer-row">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={onSignOut}
+                >
+                  <LogOut size={14} /> Sign out of Google
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <form onSubmit={handleSubmitNew} className="new-profile-form">
