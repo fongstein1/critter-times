@@ -143,6 +143,7 @@ export interface AnswerEvent {
   usedHint: boolean;
   starsEarned: number;
   newRoundStreak: number;
+  isGrandMix?: boolean;
 }
 
 export interface RoundOutcome {

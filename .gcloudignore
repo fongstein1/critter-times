@@ -9,3 +9,5 @@ coverage/
 *.map
 *.d.ts
 *.tsbuildinfo
+fongstein1/
+.gemini/

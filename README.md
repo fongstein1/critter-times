@@ -103,11 +103,11 @@ npm start
     ├── App.tsx                       # Auth, multi-profile Firestore sync, instant persistence
     ├── firebase.ts                   # Firebase SDK init & structured FirestoreErrorInfo
     ├── types.ts                      # Shared TypeScript interfaces
-    ├── index.css                     # Storybook tactile CSS design system
+    ├── index.css                     # Sleek glassmorphic CSS design system & mobile bottom dock
     ├── data/catalog.ts               # Stages, shortcuts, Detective checks, items, pets, level tiers
     ├── utils/
     │   ├── practiceEngine.ts         # Adaptive question & Time Trial generators, mastery logic
-    │   └── sound.ts                  # Web Audio API chimes & fanfares
+    │   └── sound.ts                  # Warm marimba/kalimba Web Audio synthesizer & streak chimes
     └── components/
         ├── AvatarSvg.tsx             # Layered gradient customizable SVG explorer avatar
         ├── PetSvg.tsx                # Illustrated pet portrait with Lv.1-10 badges & tier auras

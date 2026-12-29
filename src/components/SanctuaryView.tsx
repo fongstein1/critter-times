@@ -9,6 +9,8 @@ import {
   ArrowUpCircle,
   Trees,
   Award,
+  PawPrint,
+  Shirt,
 } from 'lucide-react';
 import type {
   AvatarHairColorKey,
@@ -27,6 +29,7 @@ import {
   getPetLevelTier,
   getPetXpProgress,
 } from '../data/catalog';
+import { playPetSound, playSwitchSound } from '../utils/sound';
 import { AvatarSvg } from './AvatarSvg';
 import { PetSvg } from './PetSvg';
 
@@ -62,6 +65,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
   onRenamePet,
   onOpenShop,
 }) => {
+  const [subTab, setSubTab] = useState<'pets' | 'closet'>('pets');
   const [nameDraft, setNameDraft] = useState(profile.displayName);
   const [cheeringPetIds, setCheeringPetIds] = useState<Record<string, boolean>>(
     {}
@@ -175,6 +179,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
           disabled={isBusy}
           title={`Tap to pet ${pet.nickname}!`}
           onClick={async () => {
+            playPetSound(profile.soundEnabled);
             triggerPetCheer([pet.speciesId]);
             const reaction =
               PET_ZOO_REACTIONS[
@@ -187,7 +192,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
           <PetSvg
             speciesId={pet.speciesId}
             mood={isCheering ? 'cheer' : 'idle'}
-            size={isBuddy ? 124 : 110}
+            size={isBuddy ? 124 : 108}
             level={pet.level}
           />
           {isCheering && <span className="zoo-heart-pop">❤️</span>}
@@ -222,7 +227,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
               style={{
                 fontSize: '0.8rem',
                 fontWeight: 800,
-                color: '#8a7e70',
+                color: '#7a7066',
               }}
             >
               {meta.speciesLabel} · Lv.{pet.level}/{PET_MAX_LEVEL}{' '}
@@ -231,10 +236,11 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
                 style={{
                   border: 'none',
                   background: 'transparent',
-                  color: '#2f7ec4',
+                  color: '#2563eb',
                   fontWeight: 800,
                   fontSize: '0.78rem',
                   padding: 0,
+                  cursor: 'pointer',
                 }}
                 onClick={() => {
                   setEditingPetId(pet.speciesId);
@@ -307,6 +313,7 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
             className="mini-btn"
             disabled={isBusy}
             onClick={async () => {
+              playPetSound(profile.soundEnabled);
               triggerPetCheer([pet.speciesId]);
               const reaction =
                 PET_ZOO_REACTIONS[
@@ -377,9 +384,39 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
   };
 
   return (
-    <div className="sanctuary-grid">
-      {/* Left: Avatar Closet */}
-      <section className="wardrobe-card">
+    <div className="sanctuary-wrap">
+      <div className="sanctuary-subtabs" role="tablist" aria-label="Sanctuary sections">
+        <button
+          id="sanctuary-tab-pets"
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'pets'}
+          className={`sanctuary-subtab ${subTab === 'pets' ? 'is-active' : ''}`}
+          onClick={() => {
+            playSwitchSound(profile.soundEnabled);
+            setSubTab('pets');
+          }}
+        >
+          <PawPrint size={16} /> Critters &amp; Petting Zoo ({adoptedPets.length})
+        </button>
+        <button
+          id="sanctuary-tab-closet"
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'closet'}
+          className={`sanctuary-subtab ${subTab === 'closet' ? 'is-active' : ''}`}
+          onClick={() => {
+            playSwitchSound(profile.soundEnabled);
+            setSubTab('closet');
+          }}
+        >
+          <Shirt size={16} /> Explorer Closet
+        </button>
+      </div>
+
+      <div className={`sanctuary-grid is-view-${subTab}`}>
+        {/* Explorer Closet */}
+        <section className={`wardrobe-card ${subTab === 'closet' ? 'is-visible-panel' : 'is-hidden-panel'}`}>
         <div style={{ textAlign: 'center' }}>
           <h2 className="section-title" style={{ fontSize: '1.45rem' }}>
             {profile.displayName}&apos;s Look
@@ -600,145 +637,148 @@ export const SanctuaryView: React.FC<SanctuaryViewProps> = ({
         </div>
       </section>
 
-      {/* Right Column: Active Buddy + Interactive Petting Zoo */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {/* 1. Active Practice Buddy Card */}
-        <section className="pets-card">
-          <div className="section-header" style={{ marginBottom: 12 }}>
-            <div>
-              <h2 className="section-title" style={{ fontSize: '1.45rem' }}>
-                Equipped Practice Buddy ({adoptedPets.length}/{PET_SPECIES.length}{' '}
-                Unlocked)
-              </h2>
-              <p className="section-sub">
-                Your equipped buddy cheers beside you during math and earns +1 XP
-                after every finished round!
-              </p>
+        {/* Active Buddy + Interactive Petting Zoo */}
+        <div
+          className={`sanctuary-pets-col ${subTab === 'pets' ? 'is-visible-panel' : 'is-hidden-panel'}`}
+        >
+          {/* 1. Active Practice Buddy Card */}
+          <section className="pets-card">
+            <div className="section-header" style={{ marginBottom: 12 }}>
+              <div>
+                <h2 className="section-title" style={{ fontSize: '1.4rem' }}>
+                  Equipped Practice Buddy ({adoptedPets.length}/{PET_SPECIES.length}{' '}
+                  Unlocked)
+                </h2>
+                <p className="section-sub">
+                  Your equipped buddy cheers beside you during math &amp; Time
+                  Trials and earns +1 XP after every finished run!
+                </p>
+              </div>
+              <button type="button" className="btn btn-soft" onClick={onOpenShop}>
+                <ShoppingBag size={16} /> Adopt More
+              </button>
             </div>
-            <button type="button" className="btn btn-soft" onClick={onOpenShop}>
-              <ShoppingBag size={16} /> Adopt More
-            </button>
-          </div>
 
-          {adoptedPets.length === 0 ? (
-            <div
-              style={{
-                textAlign: 'center',
-                padding: '28px 18px',
-                background: 'var(--bg-canvas)',
-                borderRadius: 'var(--radius-md)',
-                border: '2px dashed var(--border-soft)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <PetSvg speciesId="fox" size={116} />
-              <h3
+            {adoptedPets.length === 0 ? (
+              <div
                 style={{
-                  fontFamily: 'var(--font-display)',
-                  margin: '4px 0 0',
+                  textAlign: 'center',
+                  padding: '28px 18px',
+                  background: 'var(--bg-canvas)',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1.5px dashed var(--border-soft)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 8,
                 }}
               >
-                No critters adopted yet!
-              </h3>
-              <p
+                <PetSvg speciesId="fox" size={116} />
+                <h3
+                  style={{
+                    fontFamily: 'var(--font-display)',
+                    margin: '4px 0 0',
+                  }}
+                >
+                  No critters adopted yet!
+                </h3>
+                <p
+                  style={{
+                    margin: '0 0 8px',
+                    color: '#63574a',
+                    fontWeight: 700,
+                    fontSize: '0.92rem',
+                  }}
+                >
+                  Finish just 1 practice round to earn enough Star Coins for Pip
+                  the Baby Fox (35 ⭐)!
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={onOpenShop}
+                >
+                  <Sparkles size={17} /> Visit Pet Shop
+                </button>
+              </div>
+            ) : equippedBuddy ? (
+              <div style={{ maxWidth: 380 }}>
+                {renderPetCard(equippedBuddy, true)}
+              </div>
+            ) : (
+              <div
                 style={{
-                  margin: '0 0 8px',
-                  color: '#63574a',
+                  padding: '16px 18px',
+                  background: 'var(--bg-canvas)',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1.5px dashed var(--border-soft)',
                   fontWeight: 700,
-                  fontSize: '0.92rem',
+                  color: '#63574a',
                 }}
               >
-                Finish just 1 practice round to earn enough Star Coins for Pip
-                the Baby Fox (35 ⭐)!
-              </p>
-              <button
-                type="button"
-                className="btn btn-gold"
-                onClick={onOpenShop}
-              >
-                <Sparkles size={17} /> Visit Pet Shop
-              </button>
-            </div>
-          ) : equippedBuddy ? (
-            <div style={{ maxWidth: 360 }}>
-              {renderPetCard(equippedBuddy, true)}
-            </div>
-          ) : (
-            <div
-              style={{
-                padding: '16px 18px',
-                background: 'var(--bg-canvas)',
-                borderRadius: 'var(--radius-md)',
-                border: '2px dashed var(--border-soft)',
-                fontWeight: 700,
-                color: '#63574a',
-              }}
-            >
-              No buddy currently equipped — all your critters are playing in the
-              Petting Zoo below! Tap <strong>Equip Buddy</strong> on any critter
-              to bring them to practice.
-            </div>
-          )}
-        </section>
-
-        {/* 2. Interactive Critter Petting Zoo (for Unlocked Unequipped Pets) */}
-        <section className="petting-zoo-meadow" aria-label="Critter Petting Zoo">
-          <div className="zoo-header">
-            <div>
-              <h2 className="section-title" style={{ fontSize: '1.45rem', color: '#1b5835' }}>
-                🌿 Critter Petting Zoo ({pettingZooPets.length})
-              </h2>
-              <p className="section-sub" style={{ color: '#2b6b45' }}>
-                All unlocked critters you don&apos;t have equipped hang out and
-                play here!
-              </p>
-            </div>
-
-            {pettingZooPets.length >= 2 && (
-              <button
-                id="pet-all-zoo-btn"
-                type="button"
-                className="btn btn-primary"
-                disabled={isBusy}
-                onClick={async () => {
-                  triggerPetCheer(pettingZooPets.map((p) => p.speciesId));
-                  setZooBubble(
-                    `❤️ Everyone in the Petting Zoo loved the group cuddles!`
-                  );
-                  await onPetAllZoo(pettingZooPets);
-                }}
-              >
-                <Heart size={17} fill="#ffffff" /> Pet Everyone!
-              </button>
+                No buddy currently equipped — all your critters are playing in the
+                Petting Zoo below! Tap <strong>Equip Buddy</strong> on any critter
+                to bring them to practice.
+              </div>
             )}
-          </div>
+          </section>
 
-          <div className="zoo-speech-bar">{zooBubble}</div>
+          {/* 2. Interactive Critter Petting Zoo (for Unlocked Unequipped Pets) */}
+          <section className="petting-zoo-meadow" aria-label="Critter Petting Zoo">
+            <div className="zoo-header">
+              <div>
+                <h2 className="section-title" style={{ fontSize: '1.4rem', color: '#1b5835' }}>
+                  🌿 Critter Petting Zoo ({pettingZooPets.length})
+                </h2>
+                <p className="section-sub" style={{ color: '#2b6b45' }}>
+                  All unlocked critters you don&apos;t have equipped hang out and
+                  play here!
+                </p>
+              </div>
 
-          {pettingZooPets.length === 0 ? (
-            <div className="zoo-empty-meadow">
-              <p
-                style={{
-                  margin: 0,
-                  fontWeight: 800,
-                  color: '#2b6b45',
-                  fontSize: '0.94rem',
-                }}
-              >
-                {adoptedPets.length === 0
-                  ? 'Adopt critters in the Shop to fill your sunny Petting Zoo meadow!'
-                  : 'Your only unlocked critter is equipped as your Practice Buddy! Adopt another critter in the Shop (or send your buddy to the zoo) to see them roaming here.'}
-              </p>
+              {pettingZooPets.length >= 2 && (
+                <button
+                  id="pet-all-zoo-btn"
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={isBusy}
+                  onClick={async () => {
+                    triggerPetCheer(pettingZooPets.map((p) => p.speciesId));
+                    setZooBubble(
+                      `❤️ Everyone in the Petting Zoo loved the group cuddles!`
+                    );
+                    await onPetAllZoo(pettingZooPets);
+                  }}
+                >
+                  <Heart size={17} fill="#ffffff" /> Pet Everyone!
+                </button>
+              )}
             </div>
-          ) : (
-            <div className="pet-sanctuary-grid">
-              {pettingZooPets.map((pet) => renderPetCard(pet, false))}
-            </div>
-          )}
-        </section>
+
+            <div className="zoo-speech-bar">{zooBubble}</div>
+
+            {pettingZooPets.length === 0 ? (
+              <div className="zoo-empty-meadow">
+                <p
+                  style={{
+                    margin: 0,
+                    fontWeight: 800,
+                    color: '#2b6b45',
+                    fontSize: '0.94rem',
+                  }}
+                >
+                  {adoptedPets.length === 0
+                    ? 'Adopt critters in the Shop to fill your sunny Petting Zoo meadow!'
+                    : 'Your only unlocked critter is equipped as your Practice Buddy! Adopt another critter in the Shop (or send your buddy to the zoo) to see them roaming here.'}
+                </p>
+              </div>
+            ) : (
+              <div className="pet-sanctuary-grid">
+                {pettingZooPets.map((pet) => renderPetCard(pet, false))}
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

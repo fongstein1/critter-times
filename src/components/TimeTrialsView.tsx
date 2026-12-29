@@ -27,8 +27,11 @@ import {
 import {
   playCorrectSound,
   playFanfareSound,
+  playPersonalBestSound,
   playRetrySound,
+  playSwitchSound,
   playTapSound,
+  playTrialStartSound,
 } from '../utils/sound';
 import { AvatarSvg } from './AvatarSvg';
 import { PetSvg } from './PetSvg';
@@ -93,9 +96,22 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
   const [boardScope, setBoardScope] = useState<'family' | 'mine'>('family');
 
   const startTimestampRef = useRef<number>(0);
+  const advanceTimerRef = useRef<number | null>(null);
+
+  const clearPendingAdvance = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearPendingAdvance();
+  }, [clearPendingAdvance]);
 
   // Reset trial if mode or profile changes
   useEffect(() => {
+    clearPendingAdvance();
     setPhase('ready');
     setQuestions([]);
     setQIndex(0);
@@ -105,7 +121,7 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
     setFlashState('idle');
     setLastCorrection(null);
     setFinalResult(null);
-  }, [mathMode, profile.profileId]);
+  }, [mathMode, profile.profileId, clearPendingAdvance]);
 
   // Smooth ticking stopwatch during active run
   useEffect(() => {
@@ -137,7 +153,8 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
   const activePet = adoptedPets.find((p) => p.speciesId === profile.activePetId);
 
   const startTrial = () => {
-    playTapSound(profile.soundEnabled);
+    clearPendingAdvance();
+    playTrialStartSound(profile.soundEnabled);
     setQuestions(buildTimeTrialRound(mathMode));
     setQIndex(0);
     setTypedValue('');
@@ -167,7 +184,7 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
     const nextCorrect = correctCount + (isRight ? 1 : 0);
 
     if (isRight) {
-      playCorrectSound(profile.soundEnabled);
+      playCorrectSound(profile.soundEnabled, nextCorrect);
       setFlashState('right');
       setLastCorrection(null);
       setCorrectCount(nextCorrect);
@@ -179,8 +196,10 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
       );
     }
 
-    const delayMs = isRight ? 340 : 880;
-    window.setTimeout(async () => {
+    const delayMs = isRight ? 320 : 860;
+    clearPendingAdvance();
+    advanceTimerRef.current = window.setTimeout(async () => {
+      advanceTimerRef.current = null;
       if (qIndex + 1 < questions.length) {
         setQIndex((prev) => prev + 1);
         setTypedValue('');
@@ -211,7 +230,11 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
           isNewBest,
         });
 
-        playFanfareSound(profile.soundEnabled);
+        if (isNewBest) {
+          playPersonalBestSound(profile.soundEnabled);
+        } else {
+          playFanfareSound(profile.soundEnabled);
+        }
         await onSaveTrialResult({
           mode: mathMode,
           correctCount: nextCorrect,
@@ -228,6 +251,7 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
     correctCount,
     profile.soundEnabled,
     opSymbol,
+    clearPendingAdvance,
     qIndex,
     questions.length,
     personalBest,
@@ -314,7 +338,12 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
               />
               {activePet && (
                 <div className="buddy-mini-wrap">
-                  <PetSvg speciesId={activePet.speciesId} mood="cheer" size={72} />
+                  <PetSvg
+                    speciesId={activePet.speciesId}
+                    mood="cheer"
+                    size={76}
+                    level={activePet.level}
+                  />
                 </div>
               )}
             </div>
@@ -327,12 +356,11 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
             </p>
 
             {personalBest && (
-              <div className="levelup-callout">
-                Your Personal Best:{' '}
-                <strong>
-                  {personalBest.correctCount}/{TIME_TRIAL_QUESTIONS}
-                </strong>{' '}
-                in <strong>{formatTimeMs(personalBest.elapsedMs)}</strong>!
+              <div className="milestone-strip">
+                <span className="milestone-pill is-gold">
+                  🏆 Personal Best: {personalBest.correctCount}/{TIME_TRIAL_QUESTIONS} in{' '}
+                  {formatTimeMs(personalBest.elapsedMs)}
+                </span>
               </div>
             )}
 
@@ -347,12 +375,29 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
           </div>
         ) : phase === 'finished' && finalResult ? (
           <div className="round-summary-card">
-            <Trophy size={50} color="#f5a623" />
+            {finalResult.isNewBest && (
+              <div className="confetti-burst" aria-hidden="true">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <span key={i} className={`confetti-piece c-${i + 1}`} />
+                ))}
+              </div>
+            )}
+            <div className="summary-trophy-badge">
+              <Trophy size={36} color="#d97706" />
+            </div>
             <h2 className="summary-title">
               {finalResult.isNewBest
                 ? 'New Personal Best!'
                 : 'Time Trial Complete!'}
             </h2>
+
+            {finalResult.isNewBest && (
+              <div className="milestone-strip">
+                <span className="milestone-pill is-gold">
+                  ⚡ Fastest Record Claimed!
+                </span>
+              </div>
+            )}
 
             <div className="summary-stats-row">
               <div className="summary-stat">
@@ -385,8 +430,8 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
                 <Star size={18} /> Sign in with Google to Save Leaderboard
               </button>
             ) : (
-              <div style={{ color: '#257347', fontWeight: 800, fontSize: '0.92rem' }}>
-                ✓ Score saved to the Leaderboard!
+              <div className="saved-pill">
+                ✓ Saved to Leaderboard!
               </div>
             )}
 
@@ -538,14 +583,20 @@ export const TimeTrialsView: React.FC<TimeTrialsViewProps> = ({
             <button
               type="button"
               className={`wardrobe-chip ${boardScope === 'family' ? 'is-equipped' : ''}`}
-              onClick={() => setBoardScope('family')}
+              onClick={() => {
+                playSwitchSound(profile.soundEnabled);
+                setBoardScope('family');
+              }}
             >
               <Users size={13} /> All Profiles
             </button>
             <button
               type="button"
               className={`wardrobe-chip ${boardScope === 'mine' ? 'is-equipped' : ''}`}
-              onClick={() => setBoardScope('mine')}
+              onClick={() => {
+                playSwitchSound(profile.soundEnabled);
+                setBoardScope('mine');
+              }}
             >
               <UserIcon size={13} /> {profile.displayName}
             </button>

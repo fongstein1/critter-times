@@ -1,4 +1,13 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+  useMemo,
+  type ReactNode,
+} from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   addDoc,
@@ -12,6 +21,8 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
+  type DocumentReference,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -71,15 +82,38 @@ import {
   applySingleAnswerToProgress,
   skillProgressKey,
 } from './utils/practiceEngine';
-import { playFanfareSound, playShopChime } from './utils/sound';
+import {
+  playFanfareSound,
+  playLevelUpSound,
+  playShopChime,
+  playSwitchSound,
+  playZooChorusSound,
+} from './utils/sound';
 import { PracticeArena } from './components/PracticeArena';
-import { MasteryMap } from './components/MasteryMap';
-import { ShopView } from './components/ShopView';
-import { SanctuaryView } from './components/SanctuaryView';
-import { WelcomeIntro } from './components/WelcomeIntro';
-import { ProfileSwitcherModal } from './components/ProfileSwitcherModal';
-import { TimeTrialsView } from './components/TimeTrialsView';
 import { AvatarSvg } from './components/AvatarSvg';
+
+const MasteryMap = lazy(() =>
+  import('./components/MasteryMap').then((m) => ({ default: m.MasteryMap }))
+);
+const ShopView = lazy(() =>
+  import('./components/ShopView').then((m) => ({ default: m.ShopView }))
+);
+const SanctuaryView = lazy(() =>
+  import('./components/SanctuaryView').then((m) => ({ default: m.SanctuaryView }))
+);
+const WelcomeIntro = lazy(() =>
+  import('./components/WelcomeIntro').then((m) => ({ default: m.WelcomeIntro }))
+);
+const ProfileSwitcherModal = lazy(() =>
+  import('./components/ProfileSwitcherModal').then((m) => ({
+    default: m.ProfileSwitcherModal,
+  }))
+);
+const TimeTrialsView = lazy(() =>
+  import('./components/TimeTrialsView').then((m) => ({
+    default: m.TimeTrialsView,
+  }))
+);
 
 type AppTab = 'play' | 'map' | 'trials' | 'shop' | 'sanctuary';
 
@@ -713,6 +747,7 @@ export default function App() {
 
       // Enforce 5-round Star Coin cap centrally for specific tables (Grand Mix stays uncapped)
       const isTableStarCapped =
+        !event.isGrandMix &&
         event.tableNumber >= 1 &&
         (currentProg.roundsCompleted ?? 0) >= MAX_STAR_ROUNDS_PER_CATEGORY;
       const awardedStars = isTableStarCapped ? 0 : event.starsEarned;
@@ -967,6 +1002,41 @@ export default function App() {
           { ...nextProfile, ownerId: uid, profileId: ensured.profileId },
           false
         );
+
+        // Award +1 XP to Active Buddy pet for cheering through a Time Trial!
+        let buddyLeveledText = '';
+        if (nextProfile.activePetId) {
+          const buddyPet = allProfilePets.find(
+            (p) =>
+              p.profileId === ensured.profileId &&
+              p.speciesId === nextProfile.activePetId
+          );
+          if (buddyPet && buddyPet.level < PET_MAX_LEVEL) {
+            const nextCare = buddyPet.treatsGiven + 1;
+            const nextLvl = computePetLevelFromCare(nextCare);
+            const nextHappy = Math.min(100, buddyPet.happiness + 10);
+            const petDocId = `${buddyPet.profileId}_${buddyPet.speciesId}`;
+            try {
+              await updateDoc(doc(db, 'profilePets', petDocId), {
+                treatsGiven: nextCare,
+                level: nextLvl,
+                happiness: nextHappy,
+                updatedAt: serverTimestamp(),
+              });
+              if (nextLvl > buddyPet.level) {
+                playLevelUpSound(nextProfile.soundEnabled);
+                buddyLeveledText = ` · 🎉 ${buddyPet.nickname} reached Lv.${nextLvl}!`;
+              }
+            } catch (err) {
+              handleFirestoreError(
+                err,
+                OperationType.UPDATE,
+                `profilePets/${petDocId}`
+              );
+            }
+          }
+        }
+
         try {
           await addDoc(collection(db, 'timeTrialScores'), {
             ownerId: uid,
@@ -981,12 +1051,14 @@ export default function App() {
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, 'timeTrialScores');
         }
-        showToast(`Leaderboard updated for ${ensured.displayName}! +${result.starsAwarded} ⭐`);
+        showToast(
+          `Leaderboard updated for ${ensured.displayName}! +${result.starsAwarded} ⭐${buddyLeveledText}`
+        );
       } catch {
         showToast('Could not save Time Trial score right now.');
       }
     },
-    [ensureActiveCloudProfile, saveKidProfileDoc, showToast]
+    [allProfilePets, ensureActiveCloudProfile, saveKidProfileDoc, showToast]
   );
 
   // Create a new sibling Kid Profile
@@ -1026,10 +1098,37 @@ export default function App() {
   const handleDeleteKidProfile = useCallback(
     async (profileId: string) => {
       if (!auth.currentUser) return;
+      const uid = auth.currentUser.uid;
       setIsBusy(true);
       try {
+        // Clean up child documents owned by this account for the removed profile
+        const childCollections = [
+          'skillProgress',
+          'profilePets',
+          'practiceLogs',
+          'timeTrialScores',
+        ] as const;
+        const refsToDelete: DocumentReference[] = [];
+        for (const colName of childCollections) {
+          const snap = await getDocs(
+            query(collection(db, colName), where('ownerId', '==', uid))
+          );
+          snap.forEach((docSnap) => {
+            if (docSnap.data().profileId === profileId) {
+              refsToDelete.push(docSnap.ref);
+            }
+          });
+        }
+
+        // Delete in safe batches (max 400 per commit)
+        for (let i = 0; i < refsToDelete.length; i += 400) {
+          const batch = writeBatch(db);
+          refsToDelete.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+          await batch.commit();
+        }
+
         await deleteDoc(doc(db, 'kidProfiles', profileId));
-        showToast('Profile removed.');
+        showToast('Profile and saved history removed.');
       } catch (err) {
         try {
           handleFirestoreError(
@@ -1251,7 +1350,7 @@ export default function App() {
         }
 
         if (nextLevel > pet.level) {
-          playFanfareSound(curr.soundEnabled);
+          playLevelUpSound(curr.soundEnabled);
           showToast(`🎉 ${pet.nickname} leveled up to Lv.${nextLevel}!`);
         } else if (action === 'feed') {
           playShopChime(curr.soundEnabled);
@@ -1291,7 +1390,7 @@ export default function App() {
             );
           }
         }
-        playShopChime(activeProfileRef.current.soundEnabled);
+        playZooChorusSound(activeProfileRef.current.soundEnabled);
         showToast(`❤️ Petted all ${zooPets.length} critters in your Petting Zoo!`);
       } catch {
         showToast('Could not pet the zoo right now.');
@@ -1329,6 +1428,9 @@ export default function App() {
 
   const toggleSound = () => {
     const next = !activeProfile.soundEnabled;
+    if (next) {
+      playSwitchSound(true);
+    }
     if (!user) {
       setPreviewProfile((prev) => ({ ...prev, soundEnabled: next }));
     } else {
@@ -1338,47 +1440,117 @@ export default function App() {
     }
   };
 
+  const handleSwitchMode = (mode: MathMode) => {
+    if (mode !== mathMode) {
+      playSwitchSound(activeProfile.soundEnabled);
+    }
+    setMathMode(mode);
+    if (showIntro) setShowIntro(false);
+  };
+
+  const handleSelectNavTab = (tab: AppTab) => {
+    if (showIntro || activeTab !== tab) {
+      playSwitchSound(activeProfile.soundEnabled);
+    }
+    setShowIntro(false);
+    setActiveTab(tab);
+  };
+
   const currentSelectedTable = selectedTables[mathMode];
   const timeTrialsUnlocked =
     (activeProgressMap[skillProgressKey(mathMode, 12)]?.roundsCompleted ?? 0) >=
     1;
   const activeLeaderboard = user ? allTimeTrialScores : previewTimeTrials;
 
+  const navItems: Array<{
+    id: AppTab;
+    label: string;
+    mobileLabel: string;
+    icon: ReactNode;
+    badge?: number;
+  }> = [
+    { id: 'play', label: 'Play', mobileLabel: 'Play', icon: <Gamepad2 size={18} /> },
+    { id: 'map', label: 'Map', mobileLabel: 'Map', icon: <MapIcon size={18} /> },
+    {
+      id: 'trials',
+      label: 'Trials',
+      mobileLabel: 'Trials',
+      icon: timeTrialsUnlocked ? <Timer size={18} /> : <Lock size={16} />,
+    },
+    { id: 'shop', label: 'Shop', mobileLabel: 'Shop', icon: <ShoppingBag size={18} /> },
+    {
+      id: 'sanctuary',
+      label: 'My Pets',
+      mobileLabel: 'Pets',
+      icon: <PawPrint size={18} />,
+      badge: activePets.length > 0 ? activePets.length : undefined,
+    },
+  ];
+
   return (
     <div className="app-shell">
       <header className="top-header">
         <div className="top-header-inner">
           <div className="brand-group">
-            <div className="brand-mark" aria-hidden="true">
+            <div className={`brand-mark ${mathMode === 'add' ? 'is-add' : 'is-mul'}`} aria-hidden="true">
               {mathMode === 'add' ? '+' : '×'}
             </div>
             <div>
               <h1 className="brand-title">Critter Times</h1>
-              <div className="brand-sub">Addition &amp; Multiplication Adventure</div>
+              <div className="brand-sub">1–12 Math Adventure</div>
             </div>
+          </div>
+
+          {/* Sleek Integrated Subject Segmented Pill */}
+          <div
+            className="subject-segmented"
+            role="group"
+            aria-label="Choose Math Subject"
+          >
+            <button
+              id="mode-multiplication-btn"
+              type="button"
+              className={`seg-btn ${mathMode === 'mul' ? 'is-active is-mul' : ''}`}
+              onClick={() => handleSwitchMode('mul')}
+            >
+              <MultiplyIcon size={15} />
+              <span>Multiply</span>
+            </button>
+            <button
+              id="mode-addition-btn"
+              type="button"
+              className={`seg-btn ${mathMode === 'add' ? 'is-active is-add' : ''}`}
+              onClick={() => handleSwitchMode('add')}
+            >
+              <Plus size={15} />
+              <span>Add</span>
+            </button>
           </div>
 
           <div className="header-actions">
             <span className="coin-pill" title="Spendable Star Coins">
-              <Star size={18} fill="#f5a623" color="#c97d0b" />
+              <Star size={16} fill="#f5a623" color="#d97706" />
               {activeProfile.starCoins}
             </span>
 
             {activeProfile.bestStreak > 0 && (
               <span className="streak-pill" title="Best no-hint streak">
-                <Flame size={16} /> Best {activeProfile.bestStreak}
+                <Flame size={15} /> {activeProfile.bestStreak}
               </span>
             )}
 
             <button
               id="open-intro-btn"
               type="button"
-              className="icon-btn"
-              onClick={() => setShowIntro((prev) => !prev)}
+              className={`icon-btn ${showIntro ? 'is-active' : ''}`}
+              onClick={() => {
+                playSwitchSound(activeProfile.soundEnabled);
+                setShowIntro((prev) => !prev);
+              }}
               title="How Critter Times works"
               aria-label="How Critter Times works"
             >
-              <HelpCircle size={18} />
+              <HelpCircle size={17} />
             </button>
 
             <button
@@ -1392,9 +1564,9 @@ export default function App() {
               }
             >
               {activeProfile.soundEnabled ? (
-                <Volume2 size={18} />
+                <Volume2 size={17} />
               ) : (
-                <VolumeX size={18} />
+                <VolumeX size={17} />
               )}
             </button>
 
@@ -1404,7 +1576,10 @@ export default function App() {
                   id="switch-kid-profile-btn"
                   type="button"
                   className="profile-switch-trigger"
-                  onClick={() => setShowProfileModal(true)}
+                  onClick={() => {
+                    playSwitchSound(activeProfile.soundEnabled);
+                    setShowProfileModal(true);
+                  }}
                   title="Switch or add kid profiles"
                 >
                   <AvatarSvg
@@ -1415,10 +1590,10 @@ export default function App() {
                     outfit={activeProfile.equippedOutfit}
                     accessory={activeProfile.equippedAccessory}
                     background={activeProfile.equippedBackground}
-                    size={28}
+                    size={26}
                   />
                   <span>{activeProfile.displayName}</span>
-                  <Users size={14} color="#2f7ec4" />
+                  <Users size={13} color="#2563eb" />
                 </button>
                 <button
                   id="signout-btn"
@@ -1436,19 +1611,19 @@ export default function App() {
                 className="auth-btn"
                 onClick={() => ensureSignedIn()}
               >
-                <LogIn size={16} /> Sign in with Google
+                <LogIn size={15} /> Sign in
               </button>
             )}
           </div>
         </div>
       </header>
 
-      {/* Sign-in reminder banner when exploring before sign-in (never blocks play!) */}
+      {/* Subtle Save Reminder Strip when exploring unsigned */}
       {authReady && !user && (
         <div className="save-banner" role="status">
           <span>
             {authNotice ||
-              'Your Star Coins & mastery stay with you as you explore! Sign in with Google anytime to back them up across devices and create sibling profiles.'}
+              'Progress stays with you while exploring — sign in with Google anytime to save across devices & add sibling profiles.'}
           </span>
           <div className="save-banner-actions">
             {showStandaloneLink && (
@@ -1458,223 +1633,190 @@ export default function App() {
                 rel="noopener noreferrer"
                 className="standalone-link"
               >
-                <ExternalLink size={14} /> Open in Browser to Sign In
+                <ExternalLink size={13} /> Open in Browser
               </a>
             )}
           </div>
         </div>
       )}
 
-      {/* Subject Switcher: Multiplication vs Addition */}
-      <div className="subject-switcher-bar" role="group" aria-label="Choose Math Subject">
-        <button
-          id="mode-multiplication-btn"
-          type="button"
-          className={`subject-pill ${mathMode === 'mul' ? 'is-active is-mul' : ''}`}
-          onClick={() => {
-            setMathMode('mul');
-            if (showIntro) setShowIntro(false);
-          }}
-        >
-          <MultiplyIcon size={18} /> Multiplication (1× to 12×)
-        </button>
-        <button
-          id="mode-addition-btn"
-          type="button"
-          className={`subject-pill ${mathMode === 'add' ? 'is-active is-add' : ''}`}
-          onClick={() => {
-            setMathMode('add');
-            if (showIntro) setShowIntro(false);
-          }}
-        >
-          <Plus size={18} /> Addition (+1 to +12)
-        </button>
-      </div>
-
-      {/* Primary Navigation */}
+      {/* Sleek Floating Pill Navigation (Desktop & Tablet) */}
       <nav className="nav-bar is-five-tabs" aria-label="Primary sections">
-        <button
-          id="nav-play"
-          type="button"
-          className={`nav-tab ${!showIntro && activeTab === 'play' ? 'is-active' : ''}`}
-          onClick={() => {
-            setShowIntro(false);
-            setActiveTab('play');
-          }}
-        >
-          <Gamepad2 size={19} /> Play
-        </button>
-        <button
-          id="nav-map"
-          type="button"
-          className={`nav-tab ${!showIntro && activeTab === 'map' ? 'is-active' : ''}`}
-          onClick={() => {
-            setShowIntro(false);
-            setActiveTab('map');
-          }}
-        >
-          <MapIcon size={19} /> Map
-        </button>
-        <button
-          id="nav-trials"
-          type="button"
-          className={`nav-tab ${!showIntro && activeTab === 'trials' ? 'is-active' : ''}`}
-          onClick={() => {
-            setShowIntro(false);
-            setActiveTab('trials');
-          }}
-        >
-          {timeTrialsUnlocked ? <Timer size={19} /> : <Lock size={17} />} Trials
-        </button>
-        <button
-          id="nav-shop"
-          type="button"
-          className={`nav-tab ${!showIntro && activeTab === 'shop' ? 'is-active' : ''}`}
-          onClick={() => {
-            setShowIntro(false);
-            setActiveTab('shop');
-          }}
-        >
-          <ShoppingBag size={19} /> Shop
-        </button>
-        <button
-          id="nav-sanctuary"
-          type="button"
-          className={`nav-tab ${!showIntro && activeTab === 'sanctuary' ? 'is-active' : ''}`}
-          onClick={() => {
-            setShowIntro(false);
-            setActiveTab('sanctuary');
-          }}
-        >
-          <PawPrint size={19} /> My Pets
-          {activePets.length > 0 && (
-            <span className="nav-badge">{activePets.length}</span>
-          )}
-        </button>
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            id={`nav-${item.id}`}
+            type="button"
+            className={`nav-tab ${!showIntro && activeTab === item.id ? 'is-active' : ''}`}
+            onClick={() => handleSelectNavTab(item.id)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+            {item.badge !== undefined && (
+              <span className="nav-badge">{item.badge}</span>
+            )}
+          </button>
+        ))}
       </nav>
 
       {/* Active Screen */}
       <main className="main-content">
-        {showIntro ? (
-          <WelcomeIntro
-            profile={activeProfile}
-            onStartPractice={(mode, t) => {
-              setMathMode(mode);
-              setSelectedTables((prev) => ({ ...prev, [mode]: t }));
-              setActiveTab('play');
-              setShowIntro(false);
-            }}
-            onExploreMap={() => {
-              setActiveTab('map');
-              setShowIntro(false);
-            }}
-          />
-        ) : (
-          <>
-            {activeTab === 'play' && (
-              <PracticeArena
-                mathMode={mathMode}
-                profile={activeProfile}
-                progressMap={activeProgressMap}
-                adoptedPets={activePets}
-                selectedTable={currentSelectedTable}
-                isSignedIn={Boolean(user)}
-                isSaving={isBusy}
-                onSelectTable={(t) =>
-                  setSelectedTables((prev) => ({ ...prev, [mathMode]: t }))
-                }
-                onAnswerRecorded={handleAnswerRecorded}
-                onRoundFinished={handleRoundFinished}
-                onSignInToSync={async () => {
-                  await ensureSignedIn();
-                }}
-                onOpenShop={() => setActiveTab('shop')}
-                onOpenTimeTrials={() => setActiveTab('trials')}
-              />
-            )}
+        <Suspense
+          fallback={
+            <div className="view-loading-card" role="status" aria-live="polite">
+              <Sparkles size={22} color="#d97706" />
+              <span>Loading adventure...</span>
+            </div>
+          }
+        >
+          {showIntro ? (
+            <WelcomeIntro
+              profile={activeProfile}
+              onStartPractice={(mode, t) => {
+                playSwitchSound(activeProfile.soundEnabled);
+                setMathMode(mode);
+                setSelectedTables((prev) => ({ ...prev, [mode]: t }));
+                setActiveTab('play');
+                setShowIntro(false);
+              }}
+              onExploreMap={() => {
+                playSwitchSound(activeProfile.soundEnabled);
+                setActiveTab('map');
+                setShowIntro(false);
+              }}
+            />
+          ) : (
+            <>
+              {activeTab === 'play' && (
+                <PracticeArena
+                  mathMode={mathMode}
+                  profile={activeProfile}
+                  progressMap={activeProgressMap}
+                  adoptedPets={activePets}
+                  selectedTable={currentSelectedTable}
+                  isSignedIn={Boolean(user)}
+                  isSaving={isBusy}
+                  onSelectTable={(t) =>
+                    setSelectedTables((prev) => ({ ...prev, [mathMode]: t }))
+                  }
+                  onAnswerRecorded={handleAnswerRecorded}
+                  onRoundFinished={handleRoundFinished}
+                  onSignInToSync={async () => {
+                    await ensureSignedIn();
+                  }}
+                  onOpenShop={() => handleSelectNavTab('shop')}
+                  onOpenTimeTrials={() => handleSelectNavTab('trials')}
+                />
+              )}
 
-            {activeTab === 'map' && (
-              <MasteryMap
-                mathMode={mathMode}
-                progressMap={activeProgressMap}
-                sessions={activeLogs}
-                timeTrialsUnlocked={timeTrialsUnlocked}
-                onPracticeTable={(t) => {
-                  setSelectedTables((prev) => ({ ...prev, [mathMode]: t }));
-                  setActiveTab('play');
-                }}
-                onOpenTimeTrials={() => setActiveTab('trials')}
-              />
-            )}
+              {activeTab === 'map' && (
+                <MasteryMap
+                  mathMode={mathMode}
+                  progressMap={activeProgressMap}
+                  sessions={activeLogs}
+                  timeTrialsUnlocked={timeTrialsUnlocked}
+                  onPracticeTable={(t) => {
+                    playSwitchSound(activeProfile.soundEnabled);
+                    setSelectedTables((prev) => ({ ...prev, [mathMode]: t }));
+                    setActiveTab('play');
+                  }}
+                  onOpenTimeTrials={() => handleSelectNavTab('trials')}
+                />
+              )}
 
-            {activeTab === 'trials' && (
-              <TimeTrialsView
-                mathMode={mathMode}
-                profile={activeProfile}
-                adoptedPets={activePets}
-                isUnlocked={timeTrialsUnlocked}
-                isSignedIn={Boolean(user)}
-                isSaving={isBusy}
-                leaderboard={activeLeaderboard}
-                onGoToLastStage={() => {
-                  setSelectedTables((prev) => ({ ...prev, [mathMode]: 12 }));
-                  setActiveTab('play');
-                }}
-                onSaveTrialResult={handleSaveTimeTrialResult}
-                onSignInToSync={async () => {
-                  await ensureSignedIn();
-                }}
-              />
-            )}
+              {activeTab === 'trials' && (
+                <TimeTrialsView
+                  mathMode={mathMode}
+                  profile={activeProfile}
+                  adoptedPets={activePets}
+                  isUnlocked={timeTrialsUnlocked}
+                  isSignedIn={Boolean(user)}
+                  isSaving={isBusy}
+                  leaderboard={activeLeaderboard}
+                  onGoToLastStage={() => {
+                    playSwitchSound(activeProfile.soundEnabled);
+                    setSelectedTables((prev) => ({ ...prev, [mathMode]: 12 }));
+                    setActiveTab('play');
+                  }}
+                  onSaveTrialResult={handleSaveTimeTrialResult}
+                  onSignInToSync={async () => {
+                    await ensureSignedIn();
+                  }}
+                />
+              )}
 
-            {activeTab === 'shop' && (
-              <ShopView
-                profile={activeProfile}
-                adoptedPets={activePets}
-                isBusy={isBusy}
-                onAdoptPet={handleAdoptPet}
-                onBuyItem={handleBuyItem}
-                onEquipItem={handleEquipItem}
-              />
-            )}
+              {activeTab === 'shop' && (
+                <ShopView
+                  profile={activeProfile}
+                  adoptedPets={activePets}
+                  isBusy={isBusy}
+                  onAdoptPet={handleAdoptPet}
+                  onBuyItem={handleBuyItem}
+                  onEquipItem={handleEquipItem}
+                />
+              )}
 
-            {activeTab === 'sanctuary' && (
-              <SanctuaryView
-                profile={activeProfile}
-                adoptedPets={activePets}
-                isBusy={isBusy}
-                onUpdateProfile={handleUpdateProfile}
-                onCarePet={handleCarePet}
-                onPetAllZoo={handlePetAllZoo}
-                onRenamePet={handleRenamePet}
-                onOpenShop={() => setActiveTab('shop')}
-              />
-            )}
-          </>
-        )}
+              {activeTab === 'sanctuary' && (
+                <SanctuaryView
+                  profile={activeProfile}
+                  adoptedPets={activePets}
+                  isBusy={isBusy}
+                  onUpdateProfile={handleUpdateProfile}
+                  onCarePet={handleCarePet}
+                  onPetAllZoo={handlePetAllZoo}
+                  onRenamePet={handleRenamePet}
+                  onOpenShop={() => handleSelectNavTab('shop')}
+                />
+              )}
+            </>
+          )}
+        </Suspense>
       </main>
 
+      {/* Mobile Sticky Bottom Tab Bar (Thumb-Friendly) */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`mobile-nav-item ${!showIntro && activeTab === item.id ? 'is-active' : ''}`}
+            onClick={() => handleSelectNavTab(item.id)}
+          >
+            <span className="mobile-nav-icon">
+              {item.icon}
+              {item.badge !== undefined && (
+                <span className="mobile-nav-badge">{item.badge}</span>
+              )}
+            </span>
+            <span className="mobile-nav-label">{item.mobileLabel}</span>
+          </button>
+        ))}
+      </nav>
+
       {showProfileModal && user && (
-        <ProfileSwitcherModal
-          profiles={cloudProfiles.length > 0 ? cloudProfiles : [activeProfile]}
-          activeProfileId={activeProfile.profileId}
-          isBusy={isBusy}
-          onSelectProfile={(id) => {
-            setActiveProfileId(id);
-            const picked = cloudProfiles.find((p) => p.profileId === id);
-            if (picked) {
-              showToast(`Switched to ${picked.displayName}!`);
-            }
-          }}
-          onCreateProfile={handleCreateKidProfile}
-          onDeleteProfile={handleDeleteKidProfile}
-          onClose={() => setShowProfileModal(false)}
-        />
+        <Suspense fallback={null}>
+          <ProfileSwitcherModal
+            profiles={cloudProfiles.length > 0 ? cloudProfiles : [activeProfile]}
+            activeProfileId={activeProfile.profileId}
+            isBusy={isBusy}
+            onSelectProfile={(id) => {
+              playSwitchSound(activeProfile.soundEnabled);
+              setActiveProfileId(id);
+              const picked = cloudProfiles.find((p) => p.profileId === id);
+              if (picked) {
+                showToast(`Switched to ${picked.displayName}!`);
+              }
+            }}
+            onCreateProfile={handleCreateKidProfile}
+            onDeleteProfile={handleDeleteKidProfile}
+            onClose={() => setShowProfileModal(false)}
+          />
+        </Suspense>
       )}
 
       {toast && (
         <div className="toast-banner" role="status">
-          <Sparkles size={16} color="#ffd166" /> {toast}
+          <Sparkles size={15} color="#ffd166" /> {toast}
         </div>
       )}
     </div>

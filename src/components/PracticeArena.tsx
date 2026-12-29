@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Lightbulb,
   Sparkles,
@@ -42,6 +42,7 @@ import {
 import {
   playCorrectSound,
   playFanfareSound,
+  playLevelUpSound,
   playRetrySound,
   playTapSound,
 } from '../utils/sound';
@@ -158,8 +159,21 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
     ? PET_SPECIES.find((s) => s.id === activePet.speciesId)
     : null;
 
+  const advanceTimerRef = useRef<number | null>(null);
+  const clearPendingAdvance = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearPendingAdvance();
+  }, [clearPendingAdvance]);
+
   const startFreshRound = useCallback(
     (mode: MathMode, tableNum: number, levelOverride?: MasteryLevel) => {
+      clearPendingAdvance();
       const prog =
         tableNum === 0
           ? undefined
@@ -200,7 +214,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             : `Let’s practice ${tblLabel}! ${cfg.shortLabel} mode is ready.`
       );
     },
-    [progressMap]
+    [progressMap, clearPendingAdvance]
   );
 
   // Start a fresh round when mode, selectedTable, or active profile changes
@@ -222,13 +236,13 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           : currentQuestion.a;
 
       if (isRight) {
-        playCorrectSound(profile.soundEnabled);
+        const cleanThisQuestion = !usedHintOnCurrent && !missedCurrent;
+        const nextStreak = cleanThisQuestion ? roundStreak + 1 : 0;
+        playCorrectSound(profile.soundEnabled, Math.max(1, nextStreak));
         setStatus('correct');
         setSelectedWrongChoice(null);
         setDetectiveClue(null);
 
-        const cleanThisQuestion = !usedHintOnCurrent && !missedCurrent;
-        const nextStreak = cleanThisQuestion ? roundStreak + 1 : 0;
         const streakBonus = nextStreak >= 3 ? 5 : 0;
         const earned = roundIsStarCapped
           ? 0
@@ -266,6 +280,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           usedHint: usedHintOnCurrent && roundLevel >= 2,
           starsEarned: earned,
           newRoundStreak: nextStreak,
+          isGrandMix: selectedTable === 0,
         });
 
         let updatedLvl = latestMasteryLevel;
@@ -284,7 +299,9 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
           : CHEER_LINES[Math.floor(Math.random() * CHEER_LINES.length)];
         setSpeechText(cheer);
 
-        window.setTimeout(async () => {
+        clearPendingAdvance();
+        advanceTimerRef.current = window.setTimeout(async () => {
+          advanceTimerRef.current = null;
           const latestRes = await answerPromise;
           if (latestRes.leveledUp) {
             didLevelUp = true;
@@ -320,7 +337,11 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
               streakBestInRound: nextBestStreak,
             };
 
-            playFanfareSound(profile.soundEnabled);
+            if (outcome.leveledUp) {
+              playLevelUpSound(profile.soundEnabled);
+            } else {
+              playFanfareSound(profile.soundEnabled);
+            }
             setPendingOutcome(outcome);
             setSpeechText(
               roundIsStarCapped
@@ -331,7 +352,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
             );
             await onRoundFinished(outcome);
           }
-        }, 760);
+        }, 720);
       } else {
         playRetrySound(profile.soundEnabled);
         setStatus('wrong');
@@ -362,6 +383,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       usedHintOnCurrent,
       missedCurrent,
       roundStreak,
+      roundIsStarCapped,
       levelConfig,
       bestRoundStreak,
       roundCorrectFirstTry,
@@ -373,6 +395,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
       leveledUpInRound,
       activePetMeta,
       activePet,
+      clearPendingAdvance,
       qIndex,
       questions.length,
       roundStars,
@@ -571,56 +594,52 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
 
         {pendingOutcome ? (
           <div className="round-summary-card">
-            <Award size={48} color="#f5a623" />
+            {(pendingOutcome.leveledUp ||
+              (pendingOutcome.tableNumber > 0 &&
+                (currentProgress.roundsCompleted ?? 0) === 5) ||
+              pendingOutcome.tableNumber === 12) && (
+              <div className="confetti-burst" aria-hidden="true">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <span key={i} className={`confetti-piece c-${i + 1}`} />
+                ))}
+              </div>
+            )}
+
+            <div className="summary-trophy-badge">
+              <Award size={36} color="#d97706" />
+            </div>
             <h2 className="summary-title">
               {pendingOutcome.leveledUp
                 ? 'Level Up! Crutch Removed!'
                 : 'Round Complete!'}
             </h2>
 
-            {pendingOutcome.leveledUp && (
-              <div className="levelup-callout">
-                You advanced {formatTable(pendingOutcome.tableNumber)} to{' '}
-                <strong>
-                  {MASTERY_LEVELS[pendingOutcome.newMasteryLevel].label}
-                </strong>
-                !{' '}
-                {
-                  MASTERY_LEVELS[pendingOutcome.newMasteryLevel]
-                    .crutchDescription
-                }
-              </div>
-            )}
-
-            {pendingOutcome.tableNumber > 0 &&
-              (currentProgress.roundsCompleted ?? 0) === 5 && (
-                <div className="levelup-callout">
-                  🌟 <strong>GIANT STAR EARNED!</strong> You completed{' '}
-                  {formatTable(pendingOutcome.tableNumber)} 5 times!
-                </div>
-              )}
-
-            {pendingOutcome.tableNumber === 12 && (
-              <div
-                className="levelup-callout"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 10,
-                }}
-              >
-                <span>
-                  ⚡ <strong>Time Trials Unlocked!</strong> You beat Starlight
-                  Summit ({formatTable(12)})! Ready for a 10-question timed race?
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-gold"
-                  onClick={onOpenTimeTrials}
-                >
-                  <Timer size={18} /> Launch 10-Question Time Trials!
-                </button>
+            {(pendingOutcome.leveledUp ||
+              (pendingOutcome.tableNumber > 0 &&
+                (currentProgress.roundsCompleted ?? 0) === 5) ||
+              pendingOutcome.tableNumber === 12) && (
+              <div className="milestone-strip">
+                {pendingOutcome.leveledUp && (
+                  <span className="milestone-pill is-green">
+                    ✨ {formatTable(pendingOutcome.tableNumber)} →{' '}
+                    {MASTERY_LEVELS[pendingOutcome.newMasteryLevel].shortLabel}
+                  </span>
+                )}
+                {pendingOutcome.tableNumber > 0 &&
+                  (currentProgress.roundsCompleted ?? 0) === 5 && (
+                    <span className="milestone-pill is-gold">
+                      🌟 Giant Star Earned (5/5)
+                    </span>
+                  )}
+                {pendingOutcome.tableNumber === 12 && (
+                  <button
+                    type="button"
+                    className="milestone-pill is-action"
+                    onClick={onOpenTimeTrials}
+                  >
+                    <Timer size={14} /> Time Trials Unlocked · Launch Race →
+                  </button>
+                )}
               </div>
             )}
 
@@ -689,13 +708,7 @@ export const PracticeArena: React.FC<PracticeArenaProps> = ({
                   : 'Sign in with Google to Back Up Your Progress'}
               </button>
             ) : (
-              <div
-                style={{
-                  color: '#257347',
-                  fontWeight: 800,
-                  fontSize: '0.92rem',
-                }}
-              >
+              <div className="saved-pill">
                 ✓ Saved to {profile.displayName}&apos;s profile!
               </div>
             )}

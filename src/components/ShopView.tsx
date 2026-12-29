@@ -8,6 +8,7 @@ import type {
   ProfilePet,
 } from '../types';
 import { AVATAR_ITEMS, PET_SPECIES } from '../data/catalog';
+import { playSwitchSound } from '../utils/sound';
 import { AvatarSvg } from './AvatarSvg';
 import { PetSvg } from './PetSvg';
 
@@ -68,7 +69,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
             id={`shop-tab-${f.id}`}
             type="button"
             className={`filter-pill ${tab === f.id ? 'is-active' : ''}`}
-            onClick={() => setTab(f.id)}
+            onClick={() => {
+              playSwitchSound(profile.soundEnabled);
+              setTab(f.id);
+            }}
           >
             {f.label}
           </button>
